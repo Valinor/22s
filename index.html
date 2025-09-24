@@ -1,0 +1,1709 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"/>
+<title>23 septembre - Shoot Them All</title>
+<style>
+  html,body { margin:0; background:#000; }
+  canvas { display:block; margin:0 auto; image-rendering: pixelated; }
+</style>
+
+<script type="module">
+import kaboom from "https://unpkg.com/kaboom/dist/kaboom.mjs";
+
+kaboom({
+  width: 480,
+  height: 640,
+  background: [40, 40, 40], // Gris foncé au lieu de noir
+  global: true,
+  debug: false,
+  stretch: false,
+  letterbox: true,
+  crisp: true,
+});
+
+// ---------------------------
+// Load Sprites
+// ---------------------------
+// Définition de l’échelle globale des sprites (cohérente avec 480x640)
+const SPRITE_SCALE = Math.min(width() / 480, height() / 640) * 0.8;
+
+loadSprite("player", "imgs/me.png");
+loadSprite("enemy1", "imgs/en1.png");
+loadSprite("enemy2", "imgs/en2.png");
+loadSprite("enemy3", "imgs/en3.png");
+loadSprite("enemy4", "imgs/en4.png");
+loadSprite("enemy5", "imgs/en5.png");
+loadSprite("boss", "imgs/boss1.png");
+loadSprite("winGif", "imgs/winner.png");
+loadSprite("winGif2", "imgs/winner2.png"); // Add second winner image
+
+// ---------------------------
+// Load Sounds
+// ---------------------------
+loadSound("gameMusic", "sounds/game-music.mp3");
+loadSound("winMusic", "sounds/win-music.mp3");
+
+// ---------------------------
+// Global Music Control System
+// ---------------------------
+let globalMusicEnabled = true;
+let currentMusic = null;
+
+function playMusic(soundName, options = {}) {
+  if (!globalMusicEnabled) return null;
+  if (currentMusic) {
+    currentMusic.stop();
+  }
+  currentMusic = play(soundName, options);
+  return currentMusic;
+}
+
+function toggleMusic() {
+  globalMusicEnabled = !globalMusicEnabled;
+  if (!globalMusicEnabled && currentMusic) {
+    currentMusic.stop();
+    currentMusic = null;
+  }
+  return globalMusicEnabled;
+}
+
+// Démarrer la musique de jeu dès le chargement initial
+playMusic("gameMusic", { loop: true, volume: 0.7 });
+
+// ---------------------------
+// Touch/Mobile Controls System
+// ---------------------------
+let touchControls = {
+  isMovingLeft: false,
+  isMovingRight: false,
+  isMovingUp: false,
+  isMovingDown: false,
+  isShooting: false
+};
+
+// Detect if device supports touch
+function isTouchDevice() {
+
+  // Defensive checks + broad detection (covers iOS/iPadOS, Android, hybrid laptops)
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+    return ("ontouchstart" in window)
+
+  return (
+    ("ontouchstart" in window) ||
+    (navigator.maxTouchPoints > 0) ||
+    (navigator.msMaxTouchPoints > 0) ||
+    (window.matchMedia && window.matchMedia("(pointer: coarse)").matches)
+  );
+}
+function createTouchControls() {
+  // Only create touch controls if device supports touch
+  if (!isTouchDevice()) {
+      console.log("is not a touch device...");
+    return; // Exit early if not a touch device
+  }
+    console.log("is a touch device...");
+
+  // Left movement button
+  const leftBtn = add([
+    pos(20, height() - 120),
+    rect(60, 60),
+    color(80, 80, 80),
+    opacity(0.7),
+    area(),
+    "touchControl",
+    "leftBtn",
+    {
+      isPressed: false
+    }
+  ]);
+
+  add([
+    text("◀", { size: 30 }),
+    pos(50, height() - 90),
+    anchor("center"),
+    color(200, 200, 200),
+    "touchControlText"
+  ]);
+
+  // Right movement button
+  const rightBtn = add([
+    pos(100, height() - 120),
+    rect(60, 60),
+    color(80, 80, 80),
+    opacity(0.7),
+    area(),
+    "touchControl",
+    "rightBtn",
+    {
+      isPressed: false
+    }
+  ]);
+
+  add([
+    text("▶", { size: 30 }),
+    pos(130, height() - 90),
+    anchor("center"),
+    color(200, 200, 200),
+    "touchControlText"
+  ]);
+
+  // Up movement button
+  const upBtn = add([
+    pos(60, height() - 180),
+    rect(60, 60),
+    color(80, 80, 80),
+    opacity(0.7),
+    area(),
+    "touchControl",
+    "upBtn",
+    {
+      isPressed: false
+    }
+  ]);
+
+  add([
+    text("▲", { size: 30 }),
+    pos(90, height() - 150),
+    anchor("center"),
+    color(200, 200, 200),
+    "touchControlText"
+  ]);
+
+  // Down movement button
+  const downBtn = add([
+    pos(60, height() - 60),
+    rect(60, 60),
+    color(80, 80, 80),
+    opacity(0.7),
+    area(),
+    "touchControl",
+    "downBtn",
+    {
+      isPressed: false
+    }
+  ]);
+
+  add([
+    text("▼", { size: 30 }),
+    pos(90, height() - 30),
+    anchor("center"),
+    color(200, 200, 200),
+    "touchControlText"
+  ]);
+
+  // Shoot button (right side)
+  const shootBtn = add([
+    pos(width() - 80, height() - 120),
+    rect(60, 60),
+    color(120, 80, 80),
+    opacity(0.7),
+    area(),
+    "touchControl",
+    "shootBtn",
+    {
+      isPressed: false
+    }
+  ]);
+
+  add([
+    text("🔥", { size: 25 }),
+    pos(width() - 50, height() - 90),
+    anchor("center"),
+    color(255, 200, 200),
+    "touchControlText"
+  ]);
+
+  // Touch event handlers
+  function handleTouchStart(btn, touchType) {
+    btn.isPressed = true;
+    btn.color = rgb(120, 120, 120);
+
+    switch(touchType) {
+      case 'left': touchControls.isMovingLeft = true; break;
+      case 'right': touchControls.isMovingRight = true; break;
+      case 'up': touchControls.isMovingUp = true; break;
+      case 'down': touchControls.isMovingDown = true; break;
+      case 'shoot': touchControls.isShooting = true; break;
+    }
+  }
+
+  function handleTouchEnd(btn, touchType) {
+    btn.isPressed = false;
+    btn.color = touchType === 'shoot' ? rgb(120, 80, 80) : rgb(80, 80, 80);
+
+    switch(touchType) {
+      case 'left': touchControls.isMovingLeft = false; break;
+      case 'right': touchControls.isMovingRight = false; break;
+      case 'up': touchControls.isMovingUp = false; break;
+      case 'down': touchControls.isMovingDown = false; break;
+      case 'shoot': touchControls.isShooting = false; break;
+    }
+  }
+
+  // Mouse/touch events for buttons
+  leftBtn.onClick(() => handleTouchStart(leftBtn, 'left'));
+  rightBtn.onClick(() => handleTouchStart(rightBtn, 'right'));
+  upBtn.onClick(() => handleTouchStart(upBtn, 'up'));
+  downBtn.onClick(() => handleTouchStart(downBtn, 'down'));
+  shootBtn.onClick(() => handleTouchStart(shootBtn, 'shoot'));
+
+  // For mobile devices, we need to handle touch events properly
+  onUpdate(() => {
+    // Reset button states when not being touched (simplified)
+    if (!isMouseDown()) {
+      [leftBtn, rightBtn, upBtn, downBtn, shootBtn].forEach(btn => {
+        if (btn.isPressed) {
+          const touchType = btn.is("leftBtn") ? 'left' :
+                           btn.is("rightBtn") ? 'right' :
+                           btn.is("upBtn") ? 'up' :
+                           btn.is("downBtn") ? 'down' : 'shoot';
+          handleTouchEnd(btn, touchType);
+        }
+      });
+    }
+  });
+}
+
+// Create universal music control (always visible)
+function createMusicControl() {
+  // Music toggle button (top right) - always visible
+  const musicBtn = add([
+    pos(width() - 50, 60),
+    rect(40, 40),
+    color(60, 60, 120),
+    opacity(0.8),
+    area(),
+    "musicControl",
+    "musicBtn",
+    {
+      isPressed: false
+    }
+  ]);
+
+  const musicText = add([
+    text(globalMusicEnabled ? "🔊" : "🔇", { size: 20 }),
+    pos(width() - 30, 80),
+    anchor("center"),
+    color(200, 200, 255),
+    "musicText"
+  ]);
+
+  // Music control event handler
+  musicBtn.onClick(() => {
+    const enabled = toggleMusic();
+    musicText.text = enabled ? "🔊" : "🔇";
+    // Si on réactive le son et qu'aucune musique ne joue, relancer la musique de fond
+    if (enabled && !currentMusic) {
+      playMusic("gameMusic", { loop: true, volume: 0.7 });
+    }
+  });
+}
+
+// ---------------------------
+// Utility & Config
+// ---------------------------
+const SPEED_PLAYER = 200;
+const SPEED_BULLET = 400;
+const SPEED_ENEMY  = 80;
+
+const COLORS = [
+  [255, 64, 64],   // red
+  [64, 255, 64],   // green
+  [64, 64, 255],   // blue
+  [255, 255, 64],  // yellow
+  [255, 64, 255],  // magenta
+  [64, 255, 255],  // cyan
+  [255, 160, 64],  // orange
+];
+
+function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+function randChoice(a){ return a[randi(0, a.length)]; }
+
+// Leaderboard functions
+function saveScore(name, score) {
+  const key = "STA_LEADERBOARD_V1";
+  const list = JSON.parse(localStorage.getItem(key) || "[]");
+  list.push({ name, score, ts: Date.now() });
+  list.sort((a,b)=> b.score - a.score);
+  localStorage.setItem(key, JSON.stringify(list.slice(0,10)));
+}
+
+function loadScores() {
+  const key = "STA_LEADERBOARD_V1";
+  return JSON.parse(localStorage.getItem(key) || "[]");
+}
+
+// Simple particle explosion with different intensities
+function explosion(position, particleColor = [255,140,0], n = 16, speed = 200, size = 3, lifeTime = 0.8) {
+  for (let i = 0; i < n; i++) {
+    const ang = rand(0, 360);
+    const radians = ang * (Math.PI/180);
+    const dir = vec2(Math.cos(radians), Math.sin(radians));
+    add([
+      pos(position.x, position.y),
+      circle(size),
+      color(particleColor[0], particleColor[1], particleColor[2]),
+      area(),
+      move(dir, speed + rand(-40,80)),
+      lifespan(lifeTime),
+      "particle",
+    ]);
+  }
+}
+
+// Small hit explosion for when enemy is damaged but not killed
+function hitExplosion(position) {
+  explosion(position, [255, 255, 255], 6, 120, 1.5, 0.3); // Small white sparks
+}
+
+// Death explosion for when enemy dies
+function deathExplosion(position, isBoss = false) {
+  if (isBoss) {
+    explosion(position, [255, 255, 0], 40, 350, 4, 1.2); // Big yellow explosion
+  } else {
+    explosion(position, [255, 200, 100], 20, 250, 3, 0.8); // Medium orange explosion
+  }
+}
+
+// Firework burst for win screen
+function fireworkBurst(center) {
+  const col = randChoice(COLORS);
+  for (let i = 0; i < 30; i++) {
+    const ang = rand(0, 360);
+    const radians = ang * (Math.PI/180);
+    const dir = vec2(Math.cos(radians), Math.sin(radians));
+    add([
+      pos(center),
+      circle(3),
+      color(col[0], col[1], col[2]), // Correction: enlever la division par 255
+      opacity(1),
+      move(dir, rand(100, 250)),
+      lifespan(rand(0.8, 1.5)),
+      "firework",
+    ]);
+  }
+}
+
+// ---------------------------
+// Menu Scene
+// ---------------------------
+scene("menu", () => {
+  add([
+    text("23 Septembre", { size: 60 }),
+    anchor("center"),
+    pos(width()/2, height()/2 - 100),
+    color(255, 255, 255),
+  ]);
+
+  add([
+    text("Press SPACE to start", { size: 24 }),
+    anchor("center"),
+    pos(width()/2, height()/2 - 20),
+    color(200, 200, 200),
+  ]);
+
+  // Add touch instruction for mobile devices
+  if (isTouchDevice()) {
+    add([
+      text("or tap anywhere to start", { size: 18 }),
+      anchor("center"),
+      pos(width()/2, height()/2 + 10),
+      color(150, 150, 150),
+    ]);
+  }
+
+  add([
+    text("3 bullet types • Go to the Valentin party!", { size: 16 }),
+    anchor("center"),
+    pos(width()/2, height()/2 + 50),
+    color(150, 150, 150),
+  ]);
+
+  // Leaderboard display
+  const board = loadScores();
+  add([
+    text("LEADERBOARD", { size: 20 }),
+    pos(20, height() - 250),
+    color(200, 200, 200),
+  ]);
+
+  board.slice(0, 8).forEach((entry, i) => {
+    add([
+      text(`${(i+1).toString().padStart(2,"0")}. ${entry.name.padEnd(8," ")} ${entry.score}`, { size: 14 }),
+      pos(20, height() - 220 + i * 18),
+      color(180, 180, 180),
+    ]);
+  });
+
+  // Keyboard controls
+  onKeyPress("space", () => {
+    playMusic("gameMusic", { loop: true, volume: 0.7 });
+    go("game");
+  });
+  onKeyPress("b", () => go("bossfight"));
+
+  // Touch controls - tap anywhere to start
+  if (isTouchDevice()) {
+    onClick(() => {
+      playMusic("gameMusic", { loop: true, volume: 0.7 });
+      go("game");
+    });
+  }
+});
+
+// ---------------------------
+// Win Scene
+// ---------------------------
+scene("win", ({ score }) => {
+  // Clean up any existing particles/effects but keep background
+  destroyAll("particle");
+  destroyAll("firework");
+
+  // Create scrolling starfield background with parallax (same as game scene)
+  const stars = [];
+
+  // Create different layers of stars with different speeds and colors
+  for (let layer = 0; layer < 3; layer++) {
+    const layerStars = [];
+    const numStars = layer === 0 ? 30 : layer === 1 ? 20 : 15;
+    const speed = layer === 0 ? 20 : layer === 1 ? 40 : 60; // Faster = closer
+    const brightness = layer === 0 ? 80 : layer === 1 ? 150 : 220; // Brighter = closer/faster
+
+    for (let i = 0; i < numStars; i++) {
+      const star = add([
+        pos(rand(0, width()), rand(-height(), 0)),
+        circle(layer === 0 ? 0.5 : layer === 1 ? 1 : 1.5), // Bigger = closer
+        color(brightness, brightness, brightness),
+        "star",
+        { speed: speed, layer: layer },
+      ]);
+      layerStars.push(star);
+    }
+    stars.push(layerStars);
+  }
+
+  // Add a few planets in the background
+  for (let i = 0; i < 3; i++) {
+    add([
+      pos(rand(0, width()), rand(-height() * 2, -height())),
+      circle(rand(8, 20)),
+      color(rand(60, 120), rand(60, 120), rand(80, 140)),
+      "planet",
+      { speed: rand(10, 25) },
+    ]);
+  }
+
+  // Update scrolling background
+  onUpdate("star", (star) => {
+    star.pos.y += star.speed * dt();
+    if (star.pos.y > height() + 10) {
+      star.pos.y = -10;
+      star.pos.x = rand(0, width());
+    }
+  });
+
+  onUpdate("planet", (planet) => {
+    planet.pos.y += planet.speed * dt();
+    if (planet.pos.y > height() + 50) {
+      planet.pos.y = rand(-height() * 2, -height());
+      planet.pos.x = rand(0, width());
+    }
+  });
+
+  // Animated victory images - two sprites that alternate visibility
+  const winnerImg1 = add([
+    sprite("winGif"),
+    anchor("center"),
+    pos(width()/2, height()/2 - 20),
+    scale(1),
+    "winnerAnimation",
+  ]);
+
+  const winnerImg2 = add([
+    sprite("winGif2"),
+    anchor("center"),
+    pos(width()/2, height()/2 - 20),
+    scale(1),
+    opacity(0), // Start invisible
+    "winnerAnimation",
+  ]);
+
+  // Animation loop - alternate visibility between the two images every 0.5 seconds
+  let currentFrame = 0;
+  loop(0.5, () => {
+    currentFrame = (currentFrame + 1) % 2;
+    if (currentFrame === 0) {
+      winnerImg1.opacity = 1;
+      winnerImg2.opacity = 0;
+    } else {
+      winnerImg1.opacity = 0;
+      winnerImg2.opacity = 1;
+    }
+  });
+
+  add([
+    text("Happy Birthday", { size: 48 }),
+    anchor("center"),
+    pos(width()/2, height()/2 - 150),
+    color(255, 255, 100),
+  ]);
+
+  add([
+    text("Valentin", { size: 48 }),
+    anchor("center"),
+    pos(width()/2, height()/2 - 30),
+    color(255, 255, 100),
+  ]);
+
+  // Add centered victory GIF
+
+  add([
+    text(`Final Score: ${score}`, { size: 24 }),
+    anchor("center"),
+    pos(width()/2, height()/2 + 60),
+    color(255, 255, 255),
+  ]);
+
+  add([
+    text("Press SPACE to continue", { size: 18 }),
+    anchor("center"),
+    pos(width()/2, height()/2 + 100),
+    color(200, 200, 200),
+  ]);
+
+  // Add touch instruction for mobile devices
+  if (isTouchDevice()) {
+    add([
+      text("or tap anywhere to continue", { size: 16 }),
+      anchor("center"),
+      pos(width()/2, height()/2 + 130),
+      color(150, 150, 150),
+    ]);
+  }
+
+  // Limited fireworks to prevent memory issues
+  let fireworkCount = 0;
+  const maxFireworks = 20; // Limit total fireworks
+
+  const fireworkLoop = loop(0.8, () => {
+    if (fireworkCount >= maxFireworks) {
+      fireworkLoop.cancel(); // Stop creating new fireworks
+      return;
+    }
+
+    // Clean old fireworks periodically
+    const existingFireworks = get("firework");
+    if (existingFireworks.length > 50) {
+      existingFireworks.slice(0, 20).forEach(f => destroy(f));
+    }
+
+    fireworkBurst(vec2(rand(60, width()-60), rand(60, height()-100)));
+    fireworkCount++;
+  });
+
+  // Play win music in loop
+  const winMusic = playMusic("winMusic", { loop: true, volume: 0.6 });
+
+  onKeyPress("space", () => {
+    fireworkLoop.cancel(); // Cancel fireworks loop
+    destroyAll("firework"); // Clean up all fireworks
+    winMusic.stop(); // Stop win music before leaving scene
+
+    // Now ask for the name and save the score
+    const name = prompt("Enter your name (max 8 chars):", "PLAYER") || "PLAYER";
+    saveScore(name.slice(0,8), score);
+
+    go("menu");
+  });
+
+  // Touch controls - tap anywhere to continue
+  if (isTouchDevice()) {
+    onClick(() => {
+      fireworkLoop.cancel(); // Cancel fireworks loop
+      destroyAll("firework"); // Clean up all fireworks
+      winMusic.stop(); // Stop win music before leaving scene
+
+      // Now ask for the name and save the score
+      const name = prompt("Enter your name (max 8 chars):", "PLAYER") || "PLAYER";
+      saveScore(name.slice(0,8), score);
+
+      go("menu");
+    });
+  }
+});
+
+// ---------------------------
+// Game Over Scene
+// ---------------------------
+scene("gameover", ({ score }) => {
+  add([
+    text("GAME OVER", { size: 48 }),
+    anchor("center"),
+    pos(width()/2, height()/2 - 40),
+    color(255, 100, 100),
+  ]);
+
+  add([
+    text(`Final Score: ${score}`, { size: 24 }),
+    anchor("center"),
+    pos(width()/2, height()/2 + 20),
+    color(255, 255, 255),
+  ]);
+
+  add([
+    text("Press SPACE for menu", { size: 18 }),
+    anchor("center"),
+    pos(width()/2, height()/2 + 60),
+    color(200, 200, 200),
+  ]);
+
+  // Add touch instruction for mobile devices
+  if (isTouchDevice()) {
+    add([
+      text("or tap anywhere for menu", { size: 16 }),
+      anchor("center"),
+      pos(width()/2, height()/2 + 90),
+      color(150, 150, 150),
+    ]);
+  }
+
+  // Save score
+  const name = prompt("Enter your name (max 8 chars):", "PLAYER") || "PLAYER";
+  saveScore(name.slice(0,8), score);
+
+  // Keyboard controls
+  onKeyPress("space", () => go("menu"));
+
+  // Touch controls - tap anywhere to go to menu
+  if (isTouchDevice()) {
+    onClick(() => go("menu"));
+  }
+});
+
+// ---------------------------
+// Game Scene
+// ---------------------------
+scene("game", () => {
+  // Game state
+  let score = 0;
+  let lives = 3;
+  let bulletType = 1; // 1=simple, 2=spread, 3=homing
+  let currentWave = 0;
+  let bossSpawned = false;
+
+  // Create scrolling starfield background with parallax
+  const stars = [];
+
+  // Create different layers of stars with different speeds and colors
+  for (let layer = 0; layer < 3; layer++) {
+    const layerStars = [];
+    const numStars = layer === 0 ? 30 : layer === 1 ? 20 : 15;
+    const speed = layer === 0 ? 20 : layer === 1 ? 40 : 60; // Faster = closer
+    const brightness = layer === 0 ? 80 : layer === 1 ? 150 : 220; // Brighter = closer/faster
+
+    for (let i = 0; i < numStars; i++) {
+      const star = add([
+        pos(rand(0, width()), rand(-height(), 0)),
+        circle(layer === 0 ? 0.5 : layer === 1 ? 1 : 1.5), // Bigger = closer
+        color(brightness, brightness, brightness),
+        "star",
+        { speed: speed, layer: layer },
+      ]);
+      layerStars.push(star);
+    }
+    stars.push(layerStars);
+  }
+
+  // Add a few planets in the background
+  for (let i = 0; i < 3; i++) {
+    add([
+      pos(rand(0, width()), rand(-height() * 2, -height())),
+      circle(rand(8, 20)),
+      color(rand(60, 120), rand(60, 120), rand(80, 140)),
+      "planet",
+      { speed: rand(10, 25) },
+    ]);
+  }
+
+  // Update scrolling background
+  onUpdate("star", (star) => {
+    star.pos.y += star.speed * dt();
+    if (star.pos.y > height() + 10) {
+      star.pos.y = -10;
+      star.pos.x = rand(0, width());
+    }
+  });
+
+  onUpdate("planet", (planet) => {
+    planet.pos.y += planet.speed * dt();
+    if (planet.pos.y > height() + 50) {
+      planet.pos.y = rand(-height() * 2, -height());
+      planet.pos.x = rand(0, width());
+    }
+  });
+
+  // UI Elements
+  const scoreText = add([
+    text("Score: 0", { size: 18 }),
+    pos(10, 10),
+    color(255, 255, 255),
+  ]);
+
+  const livesText = add([
+    text("♥♥♥", { size: 20 }),
+    pos(width() - 10, 10),
+    anchor("topright"),
+    color(255, 100, 100),
+  ]);
+
+  const bulletText = add([
+    text("Bullets: Simple", { size: 16 }),
+    pos(10, 35),
+    color(200, 200, 200),
+  ]);
+
+  function updateUI() {
+    livesText.text = "♥".repeat(lives);
+    const types = ["Simple", "Spread", "Homing"];
+    bulletText.text = `Bullets: ${types[bulletType - 1]}`;
+  }
+  updateUI();
+
+  // Create touch controls for mobile devices (only if touch is detected)
+  createTouchControls();
+
+  // Create music control (always visible)
+  createMusicControl();
+
+  // Player - Using sprite instead of rectangle
+  const player = add([
+    pos(width()/2, height() - 50),
+    sprite("player"),
+    scale(SPRITE_SCALE),
+    area(),
+    anchor("center"),
+    "player",
+    { shootTimer: 0 },
+  ]);
+
+  // Player movement - Fixed for smooth continuous movement with 3D tilt effect
+  onUpdate(() => {
+    if (!player.exists()) return;
+
+    const speed = SPEED_PLAYER * dt(); // Smooth movement based on delta time
+    const maxTilt = 0.3; // Maximum horizontal scale change for 3D effect
+    const tiltSpeed = 4; // How fast the tilt effect applies
+
+    let isMovingLeft = false;
+    let isMovingRight = false;
+
+    // Keyboard controls
+    if (isKeyDown("left") || isKeyDown("a") || touchControls.isMovingLeft) {
+      player.pos.x -= speed;
+      isMovingLeft = true;
+    }
+    if (isKeyDown("right") || isKeyDown("d") || touchControls.isMovingRight) {
+      player.pos.x += speed;
+      isMovingRight = true;
+    }
+    if (isKeyDown("up") || isKeyDown("w") || touchControls.isMovingUp) {
+      player.pos.y -= speed;
+    }
+    if (isKeyDown("down") || isKeyDown("s") || touchControls.isMovingDown) {
+      player.pos.y += speed;
+    }
+
+    // Touch shooting with continuous fire
+    if (touchControls.isShooting) {
+      player.shootTimer += dt();
+      if (player.shootTimer >= 0.2) { // Limit fire rate for touch
+        player.shootTimer = 0;
+        shootBullets();
+      }
+    }
+
+    // 3D tilt effect - simulate banking/leaning by scaling horizontally
+    let targetScaleX = SPRITE_SCALE;
+
+    if (isMovingLeft && !isMovingRight) {
+      // Going left - compress horizontally and add slight rotation effect
+      targetScaleX = SPRITE_SCALE * (1 - maxTilt);
+    } else if (isMovingRight && !isMovingLeft) {
+      // Going right - stretch horizontally and add slight rotation effect
+      targetScaleX = SPRITE_SCALE * (1 - maxTilt);
+    }
+
+    // Smooth interpolation to target scale
+    const currentScaleX = player.scale.x;
+    const scaleXDiff = targetScaleX - currentScaleX;
+    if (Math.abs(scaleXDiff) > 0.01) {
+      player.scale.x += scaleXDiff * tiltSpeed * dt();
+    } else {
+      player.scale.x = targetScaleX;
+    }
+
+    // Keep player on screen
+    player.pos.x = clamp(player.pos.x, 8, width() - 8);
+    player.pos.y = clamp(player.pos.y, 8, height() - 8);
+  });
+
+  // Player shooting - Only on SPACE press
+  onKeyPress("space", () => {
+    if (player.exists()) {
+      shootBullets();
+    }
+  });
+
+  // Three bullet types
+  function shootBullets() {
+    if (bulletType === 1) {
+      // Simple - straight up
+      spawnBullet(player.pos, vec2(0, -1));
+    } else if (bulletType === 2) {
+      // Spread - three bullets at different angles
+      spawnBullet(player.pos, vec2(0, -1)); // center
+      const angle30 = 30 * (Math.PI/180);
+      spawnBullet(player.pos, vec2(-Math.sin(angle30), -Math.cos(angle30))); // left
+      spawnBullet(player.pos, vec2(Math.sin(angle30), -Math.cos(angle30)));  // right
+    } else if (bulletType === 3) {
+      // Homing
+      spawnHomingBullet(player.pos);
+    }
+  }
+
+  function spawnBullet(startPos, direction) {
+    add([
+      pos(startPos),
+      rect(3, 8),
+      color(255, 255, 100),
+      area(),
+      move(direction, SPEED_BULLET),
+      offscreen({ destroy: true }),
+      "bullet",
+      { type: "normal" },
+    ]);
+  }
+
+  function spawnHomingBullet(startPos) {
+    add([
+      pos(startPos),
+      circle(4),
+      color(100, 255, 100),
+      area(),
+      // Remove the automatic move() component to avoid conflict
+      offscreen({ destroy: true }),
+      "bullet",
+      {
+        type: "homing",
+        vel: vec2(0, -SPEED_BULLET * 0.7),
+        steerForce: 300
+      },
+    ]);
+  }
+
+  // Homing bullet logic
+  onUpdate("bullet", (b) => {
+    if (b.type !== "homing") return;
+
+    const enemies = get("enemy");
+    if (enemies.length === 0) {
+      b.move(b.vel.scale(dt()));
+      return;
+    }
+
+    // Find nearest enemy
+    let nearest = null;
+    let minDist = Infinity;
+    enemies.forEach(e => {
+      const dist = b.pos.dist(e.pos);
+      if (dist < minDist) {
+        minDist = dist;
+        nearest = e;
+      }
+    });
+
+    if (nearest) {
+      const desired = nearest.pos.sub(b.pos).unit().scale(SPEED_BULLET * 0.8);
+      const steer = desired.sub(b.vel).scale(b.steerForce * dt());
+      b.vel = b.vel.add(steer);
+      b.vel = b.vel.unit().scale(SPEED_BULLET * 0.8);
+    }
+
+    b.move(b.vel.scale(dt()));
+
+    // Remove if off screen
+    if (b.pos.y < -20 || b.pos.x < -20 || b.pos.x > width() + 20) {
+      destroy(b);
+    }
+  });
+
+  // Wave management with particle cleanup
+  let waveTimer = 0;
+  let enemiesInWave = 0;
+  let enemiesSpawned = 0;
+  let particleCleanupTimer = 0;
+
+  onUpdate(() => {
+    if (bossSpawned) return;
+
+    const enemies = get("enemy");
+
+    // Periodic particle cleanup to prevent memory buildup
+    particleCleanupTimer += dt();
+    if (particleCleanupTimer > 5.0) {
+      particleCleanupTimer = 0;
+      const particles = get("particle");
+      if (particles.length > 100) {
+        // Remove oldest particles if too many exist
+        particles.slice(0, 50).forEach(p => destroy(p));
+      }
+    }
+
+    // Check if wave is complete
+    if (enemiesSpawned >= enemiesInWave && enemies.length === 0) {
+      currentWave++;
+      if (currentWave >= 5) {
+        // All waves complete, spawn boss
+        spawnBoss();
+      } else {
+        // Start next wave
+        startWave(currentWave);
+      }
+    }
+  });
+
+  // Start first wave
+  startWave(0);
+
+  function startWave(waveNum) {
+    waveTimer = 0;
+    enemiesSpawned = 0;
+
+    switch(waveNum) {
+      case 0: startWave1_LineFormation(); break;
+      case 1: startWave2_SineWave(); break;
+      case 2: startWave3_ZigZag(); break;
+      case 3: startWave4_SideAttack(); break;
+      case 4: startWave5_CircularFormation(); break;
+    }
+  }
+
+  // Wave 1: Line formation descending
+  function startWave1_LineFormation() {
+    enemiesInWave = 8;
+    loop(0.4, () => {
+      if (enemiesSpawned >= enemiesInWave) return;
+      add([
+        pos(60 + enemiesSpawned * 50, -30),
+        sprite("enemy1"),
+        scale(SPRITE_SCALE * 0.8),
+        area(),
+        move(vec2(0, 1), SPEED_ENEMY),
+        offscreen({ destroy: true }),
+        anchor("center"),
+        "enemy",
+        { hp: 2, pattern: "straight" },
+      ]);
+      enemiesSpawned++;
+    });
+  }
+
+  // Wave 2: Sine wave pattern
+  function startWave2_SineWave() {
+    enemiesInWave = 10;
+    loop(0.5, () => {
+      if (enemiesSpawned >= enemiesInWave) return;
+      const enemy = add([
+        pos(width()/2, -30),
+        sprite("enemy2"),
+        scale(SPRITE_SCALE * 0.8),
+        area(),
+        anchor("center"),
+        "enemy",
+        { hp: 2, pattern: "sine", time: 0, amplitude: 120 },
+      ]);
+
+      enemy.onUpdate(() => {
+        enemy.time += dt() * 3;
+        enemy.pos.x = width()/2 + Math.sin(enemy.time) * enemy.amplitude;
+        enemy.pos.y += SPEED_ENEMY * dt();
+        if (enemy.pos.y > height() + 50) destroy(enemy);
+      });
+
+      enemiesSpawned++;
+    });
+  }
+
+  // Wave 3: Zig-zag pattern
+  function startWave3_ZigZag() {
+    enemiesInWave = 12;
+    loop(0.3, () => {
+      if (enemiesSpawned >= enemiesInWave) return;
+      const startSide = enemiesSpawned % 2;
+      const enemy = add([
+        pos(startSide === 0 ? 50 : width() - 50, -30),
+        sprite("enemy3"),
+        scale(SPRITE_SCALE * 0.9),
+        area(),
+        anchor("center"),
+        "enemy",
+        { hp: 3, pattern: "zigzag", direction: startSide === 0 ? 1 : -1 },
+      ]);
+
+      enemy.onUpdate(() => {
+        enemy.pos.x += enemy.direction * SPEED_ENEMY * 0.8 * dt();
+        enemy.pos.y += SPEED_ENEMY * dt();
+
+        if (enemy.pos.x < 30 || enemy.pos.x > width() - 30) {
+          enemy.direction *= -1;
+        }
+        if (enemy.pos.y > height() + 50) destroy(enemy);
+      });
+
+      enemiesSpawned++;
+    });
+  }
+
+  // Wave 4: Side attacks
+  function startWave4_SideAttack() {
+    enemiesInWave = 16;
+    loop(0.25, () => {
+      if (enemiesSpawned >= enemiesInWave) return;
+      const side = enemiesSpawned % 2;
+      const startX = side === 0 ? -30 : width() + 30;
+      const dirX = side === 0 ? 1 : -1;
+
+      add([
+        pos(startX, rand(50, height()/2)),
+        sprite("enemy4"),
+        scale(SPRITE_SCALE * 0.7),
+        area(),
+        anchor("center"),
+        move(vec2(dirX, 0.2), SPEED_ENEMY * 1.2),
+        offscreen({ destroy: true }),
+        "enemy",
+        { hp: 1, pattern: "side" },
+      ]);
+      enemiesSpawned++;
+    });
+  }
+
+  // Wave 5: Circular formation
+  function startWave5_CircularFormation() {
+    enemiesInWave = 12;
+    for (let i = 0; i < 12; i++) {
+      wait(i * 0.2, () => {
+        if (enemiesSpawned >= enemiesInWave) return;
+        const angle = (i / 12) * 360 * (Math.PI/180);
+        const enemy = add([
+          pos(width()/2, height()/3),
+          sprite("enemy5"),
+          scale(SPRITE_SCALE * 0.8),
+          area(),
+          anchor("center"),
+          "enemy",
+          {
+            hp: 3,
+            pattern: "circular",
+            angle: angle,
+            circleRadius: 60,
+            time: 0,
+            centerX: width()/2,
+            centerY: height()/3
+          },
+        ]);
+
+        enemy.onUpdate(() => {
+          enemy.time += dt() * 2;
+          enemy.circleRadius += dt() * 40;
+          enemy.pos.x = enemy.centerX + Math.cos(enemy.angle + enemy.time) * enemy.circleRadius;
+          enemy.pos.y = enemy.centerY + Math.sin(enemy.angle + enemy.time) * enemy.circleRadius * 0.4;
+          enemy.centerY += dt() * SPEED_ENEMY * 0.3;
+          if (enemy.pos.y > height() + 50) destroy(enemy);
+        });
+
+        enemiesSpawned++;
+      });
+    }
+  }
+
+  // Boss function
+  function spawnBoss() {
+    if (bossSpawned) return;
+    bossSpawned = true;
+
+    const boss = add([
+      pos(width()/2, -80),
+      sprite("boss"),
+      scale(SPRITE_SCALE * 1.2),
+      area(),
+      anchor("center"),
+      "enemy",
+      "boss",
+      {
+        hp: 30,
+        maxHp: 30,
+        shootTimer: 0,
+        moveTimer: 0,
+        pattern: "boss"
+      },
+    ]);
+
+    // Boss health bar
+    const healthBarBg = add([
+      pos(40, 40),
+      rect(width() - 80, 12),
+      color(100, 100, 100),
+      outline(2, [255, 255, 255]),
+    ]);
+
+    const healthBar = add([
+      pos(42, 42),
+      rect(width() - 84, 8),
+      color(255, 100, 100),
+    ]);
+
+    boss.onUpdate(() => {
+      // Movement pattern
+      boss.moveTimer += dt();
+      if (boss.pos.y < 100) {
+        boss.pos.y += SPEED_ENEMY * 0.4 * dt();
+      } else {
+        boss.pos.x += Math.sin(boss.moveTimer * 1.5) * 60 * dt();
+        boss.pos.x = clamp(boss.pos.x, 50, width() - 50);
+      }
+
+      // Update health bar
+      const healthPercent = boss.hp / boss.maxHp;
+      healthBar.width = (width() - 84) * healthPercent;
+
+      // Boss shooting pattern
+      boss.shootTimer += dt();
+      if (boss.shootTimer >= 0.8) {
+        boss.shootTimer = 0;
+        bossAttack();
+      }
+    });
+
+    function bossAttack() {
+      if (!player.exists()) return;
+
+      // Spread pattern toward player
+      const dirToPlayer = player.pos.sub(boss.pos).unit();
+      for (let i = -2; i <= 2; i++) {
+        const angle = i * 20 * (Math.PI/180);
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const dir = vec2(
+          dirToPlayer.x * cos - dirToPlayer.y * sin,
+          dirToPlayer.x * sin + dirToPlayer.y * cos
+        );
+
+        add([
+          pos(boss.pos),
+          circle(5),
+          color(255, 150, 150),
+          area(),
+          move(dir, SPEED_BULLET * 0.6),
+          offscreen({ destroy: true }),
+          "enemyBullet",
+        ]);
+      }
+    }
+
+    boss.onDestroy(() => {
+      destroy(healthBarBg);
+      destroy(healthBar);
+      explosion(boss.pos, [255, 200, 0], 30, 300);
+      wait(1, () => go("win", { score }));
+    });
+  }
+
+  // Power-up drops
+  function dropPowerUp(position) {
+    if (rand() < 0.3) { // 30% chance
+      const types = ["simple", "spread", "homing"];
+      const type = randChoice(types);
+      const colors = [[255,255,80], [120,200,255], [160,255,160]];
+      const colorIndex = types.indexOf(type);
+
+      add([
+        pos(position),
+        circle(8),
+        color(colors[colorIndex][0], colors[colorIndex][1], colors[colorIndex][2]),
+        area(),
+        move(vec2(0, 1), 60),
+        offscreen({ destroy: true }),
+        "powerup",
+        { bulletType: type },
+      ]);
+    }
+  }
+
+  // Player collects power-ups
+  player.onCollide("powerup", (powerup) => {
+    const types = ["simple", "spread", "homing"];
+    bulletType = types.indexOf(powerup.bulletType) + 1;
+    updateUI();
+    explosion(powerup.pos, [200, 200, 200], 12);
+    destroy(powerup);
+  });
+
+  // Player hit by enemy bullet
+  player.onCollide("enemyBullet", (bullet) => {
+    lives--;
+    updateUI();
+    explosion(player.pos, [255, 80, 80], 20);
+    destroy(bullet);
+
+    if (lives <= 0) {
+      destroy(player);
+      wait(1, () => go("gameover", { score }));
+    }
+  });
+
+  // Bullet hits enemy
+  onCollide("bullet", "enemy", (bullet, enemy) => {
+    enemy.hp--;
+    destroy(bullet);
+
+    if (enemy.hp <= 0) {
+      // Enemy dies - use death explosion
+      if (enemy.pattern === "boss") {
+        score += 1000;
+        deathExplosion(enemy.pos, true); // Big boss explosion
+      } else {
+        score += 100;
+        deathExplosion(enemy.pos, false); // Regular enemy explosion
+      }
+      scoreText.text = `Score: ${score}`;
+      dropPowerUp(enemy.pos);
+      destroy(enemy);
+    } else {
+      // Enemy is hit but not killed - use small hit explosion
+      hitExplosion(enemy.pos); // Small white sparks
+    }
+  });
+
+  // Enemy hits player directly
+  onCollide("enemy", "player", (enemy) => {
+    lives--;
+    updateUI();
+    explosion(player.pos, [255, 80, 80], 20);
+    destroy(enemy);
+
+    if (lives <= 0) {
+      destroy(player);
+      wait(1, () => go("gameover", { score }));
+    }
+  });
+
+});
+
+// ---------------------------
+// Boss Fight Scene (direct boss battle)
+// ---------------------------
+scene("bossfight", () => {
+  // Game state for boss fight
+  let score = 4000; // Start with high score since we skip waves
+  let lives = 3;
+  let bulletType = 3; // Start with homing bullets for boss fight
+  let bossSpawned = false; // Add missing variable
+
+  // Create scrolling starfield background with parallax
+  const stars = [];
+
+  // Create different layers of stars with different speeds and colors
+  for (let layer = 0; layer < 3; layer++) {
+    const layerStars = [];
+    const numStars = layer === 0 ? 30 : layer === 1 ? 20 : 15;
+    const speed = layer === 0 ? 20 : layer === 1 ? 40 : 60; // Faster = closer
+    const brightness = layer === 0 ? 80 : layer === 1 ? 150 : 220; // Brighter = closer/faster
+
+    for (let i = 0; i < numStars; i++) {
+      const star = add([
+        pos(rand(0, width()), rand(-height(), 0)),
+        circle(layer === 0 ? 0.5 : layer === 1 ? 1 : 1.5), // Bigger = closer
+        color(brightness, brightness, brightness),
+        "star",
+        { speed: speed, layer: layer },
+      ]);
+      layerStars.push(star);
+    }
+    stars.push(layerStars);
+  }
+
+  // Add a few planets in the background
+  for (let i = 0; i < 3; i++) {
+    add([
+      pos(rand(0, width()), rand(-height() * 2, -height())),
+      circle(rand(8, 20)),
+      color(rand(60, 120), rand(60, 120), rand(80, 140)),
+      "planet",
+      { speed: rand(10, 25) },
+    ]);
+  }
+
+  // Update scrolling background
+  onUpdate("star", (star) => {
+    star.pos.y += star.speed * dt();
+    if (star.pos.y > height() + 10) {
+      star.pos.y = -10;
+      star.pos.x = rand(0, width());
+    }
+  });
+
+  onUpdate("planet", (planet) => {
+    planet.pos.y += planet.speed * dt();
+    if (planet.pos.y > height() + 50) {
+      planet.pos.y = rand(-height() * 2, -height());
+      planet.pos.x = rand(0, width());
+    }
+  });
+
+  // UI Elements
+  const scoreText = add([
+    text(`Score: ${score}`, { size: 18 }),
+    pos(10, 10),
+    color(255, 255, 255),
+  ]);
+
+  const livesText = add([
+    text("♥♥♥", { size: 20 }),
+    pos(width() - 10, 10),
+    anchor("topright"),
+    color(255, 100, 100),
+  ]);
+
+  const bulletText = add([
+    text("Bullets: Homing", { size: 16 }),
+    pos(10, 35),
+    color(200, 200, 200),
+  ]);
+
+  function updateUI() {
+    livesText.text = "♥".repeat(lives);
+    const types = ["Simple", "Spread", "Homing"];
+    bulletText.text = `Bullets: ${types[bulletType - 1]}`;
+    scoreText.text = `Score: ${score}`;
+  }
+
+  // Touch + music controls (same behavior as game scene)
+  createTouchControls();
+  createMusicControl();
+
+  // Player setup (same as game scene)
+  const player = add([
+    pos(width()/2, height() - 50),
+    sprite("player"),
+    scale(SPRITE_SCALE),
+    area(),
+    anchor("center"),
+    "player",
+    { shootTimer: 0 },
+  ]);
+
+  // Player movement - Fixed for smooth continuous movement with 3D tilt effect
+  onUpdate(() => {
+    if (!player.exists()) return;
+
+    const speed = SPEED_PLAYER * dt(); // Smooth movement based on delta time
+    const maxTilt = 0.3; // Maximum horizontal scale change for 3D effect
+    const tiltSpeed = 4; // How fast the tilt effect applies
+
+    let isMovingLeft = false;
+    let isMovingRight = false;
+
+    // Keyboard controls
+    if (isKeyDown("left") || isKeyDown("a") || touchControls.isMovingLeft) {
+      player.pos.x -= speed;
+      isMovingLeft = true;
+    }
+    if (isKeyDown("right") || isKeyDown("d") || touchControls.isMovingRight) {
+      player.pos.x += speed;
+      isMovingRight = true;
+    }
+    if (isKeyDown("up") || isKeyDown("w") || touchControls.isMovingUp) {
+      player.pos.y -= speed;
+    }
+    if (isKeyDown("down") || isKeyDown("s") || touchControls.isMovingDown) {
+      player.pos.y += speed;
+    }
+
+    // Touch shooting with continuous fire
+    if (touchControls.isShooting) {
+      player.shootTimer += dt();
+      if (player.shootTimer >= 0.2) { // Limit fire rate for touch
+        player.shootTimer = 0;
+        shootBullets();
+      }
+    }
+
+    // 3D tilt effect - simulate banking/leaning by scaling horizontally
+    let targetScaleX = SPRITE_SCALE;
+
+    if (isMovingLeft && !isMovingRight) {
+      // Going left - compress horizontally and add slight rotation effect
+      targetScaleX = SPRITE_SCALE * (1 - maxTilt);
+    } else if (isMovingRight && !isMovingLeft) {
+      // Going right - stretch horizontally and add slight rotation effect
+      targetScaleX = SPRITE_SCALE * (1 - maxTilt);
+    }
+
+    // Smooth interpolation to target scale
+    const currentScaleX = player.scale.x;
+    const scaleXDiff = targetScaleX - currentScaleX;
+    if (Math.abs(scaleXDiff) > 0.01) {
+      player.scale.x += scaleXDiff * tiltSpeed * dt();
+    } else {
+      player.scale.x = targetScaleX;
+    }
+
+    // Keep player on screen
+    player.pos.x = clamp(player.pos.x, 8, width() - 8);
+    player.pos.y = clamp(player.pos.y, 8, height() - 8);
+  });
+
+  // Player shooting - Only on SPACE press
+  onKeyPress("space", () => {
+    if (player.exists()) {
+      shootBullets();
+    }
+  });
+
+  // Three bullet types
+  function shootBullets() {
+    if (bulletType === 1) {
+      // Simple - straight up
+      spawnBullet(player.pos, vec2(0, -1));
+    } else if (bulletType === 2) {
+      // Spread - three bullets at different angles
+      spawnBullet(player.pos, vec2(0, -1)); // center
+      const angle30 = 30 * (Math.PI/180);
+      spawnBullet(player.pos, vec2(-Math.sin(angle30), -Math.cos(angle30))); // left
+      spawnBullet(player.pos, vec2(Math.sin(angle30), -Math.cos(angle30)));  // right
+    } else if (bulletType === 3) {
+      // Homing
+      spawnHomingBullet(player.pos);
+    }
+  }
+
+  function spawnBullet(startPos, direction) {
+    add([
+      pos(startPos),
+      rect(3, 8),
+      color(255, 255, 100),
+      area(),
+      move(direction, SPEED_BULLET),
+      offscreen({ destroy: true }),
+      "bullet",
+      { type: "normal" },
+    ]);
+  }
+
+  function spawnHomingBullet(startPos) {
+    add([
+      pos(startPos),
+      circle(4),
+      color(100, 255, 100),
+      area(),
+      // Remove the automatic move() component to avoid conflict
+      offscreen({ destroy: true }),
+      "bullet",
+      {
+        type: "homing",
+        vel: vec2(0, -SPEED_BULLET * 0.7),
+        steerForce: 300
+      },
+    ]);
+  }
+
+  // Homing bullet logic
+  onUpdate("bullet", (b) => {
+    if (b.type !== "homing") return;
+
+    const enemies = get("enemy");
+    if (enemies.length === 0) {
+      b.move(b.vel.scale(dt()));
+      return;
+    }
+
+    // Find nearest enemy
+    let nearest = null;
+    let minDist = Infinity;
+    enemies.forEach(e => {
+      const dist = b.pos.dist(e.pos);
+      if (dist < minDist) {
+        minDist = dist;
+        nearest = e;
+      }
+    });
+
+    if (nearest) {
+      const desired = nearest.pos.sub(b.pos).unit().scale(SPEED_BULLET * 0.8);
+      const steer = desired.sub(b.vel).scale(b.steerForce * dt());
+      b.vel = b.vel.add(steer);
+      b.vel = b.vel.unit().scale(SPEED_BULLET * 0.8);
+    }
+
+    b.move(b.vel.scale(dt()));
+
+    // Remove if off screen
+    if (b.pos.y < -20 || b.pos.x < -20 || b.pos.x > width() + 20) {
+      destroy(b);
+    }
+  });
+
+  // Immediately spawn boss
+  wait(1, () => {
+    spawnBoss();
+  });
+
+  // Boss function
+  function spawnBoss() {
+    if (bossSpawned) return;
+    bossSpawned = true;
+
+    const boss = add([
+      pos(width()/2, -80),
+      sprite("boss"),
+      scale(SPRITE_SCALE * 1.2),
+      area(),
+      anchor("center"),
+      "enemy",
+      "boss",
+      {
+        hp: 30,
+        maxHp: 30,
+        shootTimer: 0,
+        moveTimer: 0,
+        pattern: "boss"
+      },
+    ]);
+
+    // Boss health bar
+    const healthBarBg = add([
+      pos(40, 40),
+      rect(width() - 80, 12),
+      color(100, 100, 100),
+      outline(2, [255, 255, 255]),
+    ]);
+
+    const healthBar = add([
+      pos(42, 42),
+      rect(width() - 84, 8),
+      color(255, 100, 100),
+    ]);
+
+    boss.onUpdate(() => {
+      // Movement pattern
+      boss.moveTimer += dt();
+      if (boss.pos.y < 100) {
+        boss.pos.y += SPEED_ENEMY * 0.4 * dt();
+      } else {
+        boss.pos.x += Math.sin(boss.moveTimer * 1.5) * 60 * dt();
+        boss.pos.x = clamp(boss.pos.x, 50, width() - 50);
+      }
+
+      // Update health bar
+      const healthPercent = boss.hp / boss.maxHp;
+      healthBar.width = (width() - 84) * healthPercent;
+
+      // Boss shooting pattern
+      boss.shootTimer += dt();
+      if (boss.shootTimer >= 0.8) {
+        boss.shootTimer = 0;
+        bossAttack();
+      }
+    });
+
+    function bossAttack() {
+      if (!player.exists()) return;
+
+      // Spread pattern toward player
+      const dirToPlayer = player.pos.sub(boss.pos).unit();
+      for (let i = -2; i <= 2; i++) {
+        const angle = i * 20 * (Math.PI/180);
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const dir = vec2(
+          dirToPlayer.x * cos - dirToPlayer.y * sin,
+          dirToPlayer.x * sin + dirToPlayer.y * cos
+        );
+
+        add([
+          pos(boss.pos),
+          circle(5),
+          color(255, 150, 150),
+          area(),
+          move(dir, SPEED_BULLET * 0.6),
+          offscreen({ destroy: true }),
+          "enemyBullet",
+        ]);
+      }
+    }
+
+    boss.onDestroy(() => {
+      destroy(healthBarBg);
+      destroy(healthBar);
+      explosion(boss.pos, [255, 200, 0], 30, 300);
+      wait(1, () => go("win", { score }));
+    });
+  }
+
+  // Player hit by enemy bullet
+  player.onCollide("enemyBullet", (bullet) => {
+    lives--;
+    updateUI();
+    explosion(player.pos, [255, 80, 80], 20);
+    destroy(bullet);
+
+    if (lives <= 0) {
+      destroy(player);
+      wait(1, () => go("gameover", { score }));
+    }
+  });
+
+  // Bullet hits enemy
+  onCollide("bullet", "enemy", (bullet, enemy) => {
+    enemy.hp--;
+    destroy(bullet);
+
+    if (enemy.hp <= 0) {
+      // Enemy dies - use death explosion
+      if (enemy.pattern === "boss") {
+        score += 1000;
+        deathExplosion(enemy.pos, true); // Big boss explosion
+      } else {
+        score += 100;
+        deathExplosion(enemy.pos, false); // Regular enemy explosion
+      }
+      scoreText.text = `Score: ${score}`;
+      dropPowerUp(enemy.pos);
+      destroy(enemy);
+    } else {
+      // Enemy is hit but not killed - use small hit explosion
+      hitExplosion(enemy.pos); // Small white sparks
+    }
+  });
+
+  // Enemy hits player directly
+  onCollide("enemy", "player", (enemy) => {
+    lives--;
+    updateUI();
+    explosion(player.pos, [255, 80, 80], 20);
+    destroy(enemy);
+
+    if (lives <= 0) {
+      destroy(player);
+      wait(1, () => go("gameover", { score }));
+    }
+  });
+
+});
+
+// Start the game
+go("menu");
+
+</script>
+</html>
